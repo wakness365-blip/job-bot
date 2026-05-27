@@ -174,38 +174,66 @@ def format_work_format(vacancy: dict[str, Any]) -> str:
 
 def hh_headers() -> dict[str, str]:
     return {
-        "User-Agent": "job-bot-r3nvio/1.0 (https://r3nvio-portfolio.vercel.app)",
+        "User-Agent": "r3nvio-job-bot/1.0 (https://r3nvio-portfolio.vercel.app; contact: @r3nvio)",
+        "HH-User-Agent": "r3nvio-job-bot/1.0 (https://r3nvio-portfolio.vercel.app; contact: @r3nvio)",
         "Accept": "application/json",
     }
 
 
+def log_hh_error(context: str, response: requests.Response | None, error: Exception | None = None) -> None:
+    if error:
+        print(f"{context}: {error}", file=sys.stderr)
+
+    if response is None:
+        return
+
+    print(f"{context}: status_code={response.status_code}", file=sys.stderr)
+    print(f"{context}: url={response.url}", file=sys.stderr)
+    print(f"{context}: response_text={response.text[:1000]}", file=sys.stderr)
+
+
+def request_hh_json(url: str, context: str, params: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    try:
+        response = requests.get(url, params=params, headers=hh_headers(), timeout=20)
+    except requests.RequestException as error:
+        log_hh_error(context, None, error)
+        return None
+
+    if not response.ok:
+        log_hh_error(context, response)
+        return None
+
+    try:
+        return response.json()
+    except ValueError as error:
+        log_hh_error(f"{context}: invalid JSON", response, error)
+        return None
+
+
 def search_vacancies(query: str) -> list[dict[str, Any]]:
-    params = {
+    base_params = {
         "text": query,
         "per_page": 20,
         "page": 0,
         "search_field": "name",
         "area": 113,
     }
+    fallback_params = [
+        base_params,
+        {key: value for key, value in base_params.items() if key != "search_field"},
+        {key: value for key, value in base_params.items() if key not in ("search_field", "area")},
+    ]
 
-    try:
-        response = requests.get(HH_API_URL, headers=hh_headers(), params=params, timeout=20)
-        response.raise_for_status()
-    except requests.RequestException as error:
-        print(f"HeadHunter search failed for query '{query}': {error}", file=sys.stderr)
-        return []
+    for attempt_number, params in enumerate(fallback_params, start=1):
+        data = request_hh_json(HH_API_URL, f"HeadHunter search failed for query '{query}' attempt {attempt_number}", params)
+        if data is not None:
+            return data.get("items", [])
 
-    return response.json().get("items", [])
+    return []
 
 
 def get_vacancy_details(vacancy_id: str) -> dict[str, Any] | None:
-    try:
-        response = requests.get(f"{HH_API_URL}/{vacancy_id}", headers=hh_headers(), timeout=20)
-        response.raise_for_status()
-        return response.json()
-    except requests.RequestException as error:
-        print(f"Could not load vacancy {vacancy_id}: {error}", file=sys.stderr)
-        return None
+    return request_hh_json(f"{HH_API_URL}/{vacancy_id}", f"Could not load vacancy {vacancy_id}")
 
 
 def build_text_for_matching(vacancy: dict[str, Any]) -> str:
