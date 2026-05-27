@@ -6,6 +6,7 @@ import sys
 import time
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlencode
 
 import requests
 from dotenv import load_dotenv
@@ -28,6 +29,19 @@ SEARCH_QUERIES = [
     "контент мейкер reels",
     "junior видеомонтажер",
     "видеомонтажер без опыта удаленно",
+]
+
+FALLBACK_SEARCH_LINKS = [
+    ("Рилсмейкер удаленно", "рилсмейкер удаленно"),
+    ("Монтажер Reels удаленно", "монтажер reels удаленно"),
+    ("Монтажер Shorts удаленно", "монтажер shorts удаленно"),
+    ("Видеомонтажер удаленно", "видеомонтажер удаленно"),
+    ("Монтаж коротких видео", "монтаж коротких видео"),
+    ("Монтажер TikTok", "монтажер TikTok"),
+    ("Нарезка подкастов Shorts", "нарезка подкастов shorts"),
+    ("Контент мейкер Reels", "контент мейкер reels"),
+    ("Junior видеомонтажер", "junior видеомонтажер"),
+    ("Видеомонтажер без опыта удаленно", "видеомонтажер без опыта удаленно"),
 ]
 
 POSITIVE_KEYWORDS = [
@@ -358,6 +372,36 @@ def send_telegram_message(token: str, chat_id: str, message: str) -> bool:
         return False
 
 
+def use_hh_api() -> bool:
+    return os.getenv("USE_HH_API", "false").strip().lower() in ("1", "true", "yes", "y", "on")
+
+
+def build_hh_search_url(query: str) -> str:
+    return f"https://hh.ru/search/vacancy?{urlencode({'text': query, 'area': 113})}"
+
+
+def build_fallback_links_message() -> str:
+    links = []
+    for index, (title, query) in enumerate(FALLBACK_SEARCH_LINKS, start=1):
+        links.append(f"{index}. {title}\n{build_hh_search_url(query)}")
+    links_text = "\n\n".join(links)
+
+    return (
+        "🔥 Проверка вакансий на сегодня\n\n"
+        "HH API сейчас отключен, потому что возвращает 403. Вот быстрые ссылки для ручной проверки:\n\n"
+        f"{links_text}\n\n"
+        "Готовый отклик:\n\n"
+        "Здравствуйте.\n\n"
+        "Готов взяться за монтаж коротких роликов Reels / Shorts / TikTok. "
+        "Делаю динамичный монтаж, хуки, субтитры, SFX, B-roll и аккуратную визуальную подачу.\n\n"
+        "Могу начать с тестового ролика или небольшого объема.\n\n"
+        "Портфолио:\n"
+        "https://r3nvio-portfolio.vercel.app\n\n"
+        "Telegram:\n"
+        "@r3nvio"
+    )
+
+
 def collect_unique_vacancies() -> dict[str, dict[str, Any]]:
     vacancies = {}
 
@@ -385,6 +429,11 @@ def main() -> int:
             file=sys.stderr,
         )
         return 1
+
+    if not use_hh_api():
+        if send_telegram_message(token, chat_id, build_fallback_links_message()):
+            print("Sent fallback HH search links message.")
+        return 0
 
     sent_jobs = load_sent_jobs()
     found_vacancies = collect_unique_vacancies()
