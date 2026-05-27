@@ -69,6 +69,20 @@ TELEGRAM_BOT_TOKEN
 TELEGRAM_CHAT_ID
 ```
 
+Также можно добавить необязательный секрет для HeadHunter:
+
+```text
+HH_USER_AGENT
+```
+
+Рекомендуемое значение:
+
+```text
+r3nvio-job-bot/1.0 (contact: r3nvio@mail.ru)
+```
+
+Если `HH_USER_AGENT` не задан, скрипт использует это значение по умолчанию.
+
 Значения берутся из Telegram BotFather и из `get_chat_id.py`.
 
 ## Как запустить GitHub Actions вручную

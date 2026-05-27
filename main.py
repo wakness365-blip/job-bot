@@ -14,6 +14,8 @@ from dotenv import load_dotenv
 HH_API_URL = "https://api.hh.ru/vacancies"
 TELEGRAM_API_URL = "https://api.telegram.org/bot{token}/sendMessage"
 SENT_JOBS_FILE = Path("sent_jobs.json")
+DEFAULT_HH_USER_AGENT = "r3nvio-job-bot/1.0 (contact: r3nvio@mail.ru)"
+HH_FORBIDDEN_SEEN = False
 
 SEARCH_QUERIES = [
     "рилсмейкер удаленно",
@@ -173,19 +175,23 @@ def format_work_format(vacancy: dict[str, Any]) -> str:
 
 
 def hh_headers() -> dict[str, str]:
+    hh_user_agent = os.getenv("HH_USER_AGENT", DEFAULT_HH_USER_AGENT).strip() or DEFAULT_HH_USER_AGENT
     return {
-        "User-Agent": "r3nvio-job-bot/1.0 (https://r3nvio-portfolio.vercel.app; contact: @r3nvio)",
-        "HH-User-Agent": "r3nvio-job-bot/1.0 (https://r3nvio-portfolio.vercel.app; contact: @r3nvio)",
-        "Accept": "application/json",
+        "HH-User-Agent": hh_user_agent,
     }
 
 
 def log_hh_error(context: str, response: requests.Response | None, error: Exception | None = None) -> None:
+    global HH_FORBIDDEN_SEEN
+
     if error:
         print(f"{context}: {error}", file=sys.stderr)
 
     if response is None:
         return
+
+    if response.status_code == 403:
+        HH_FORBIDDEN_SEEN = True
 
     print(f"{context}: status_code={response.status_code}", file=sys.stderr)
     print(f"{context}: url={response.url}", file=sys.stderr)
@@ -194,7 +200,9 @@ def log_hh_error(context: str, response: requests.Response | None, error: Except
 
 def request_hh_json(url: str, context: str, params: dict[str, Any] | None = None) -> dict[str, Any] | None:
     try:
-        response = requests.get(url, params=params, headers=hh_headers(), timeout=20)
+        with requests.Session() as session:
+            session.headers.clear()
+            response = session.get(url, params=params, headers=hh_headers(), timeout=20)
     except requests.RequestException as error:
         log_hh_error(context, None, error)
         return None
@@ -381,6 +389,15 @@ def main() -> int:
     sent_jobs = load_sent_jobs()
     found_vacancies = collect_unique_vacancies()
     new_sent_count = 0
+    hh_forbidden_notified = False
+
+    if HH_FORBIDDEN_SEEN:
+        send_telegram_message(
+            token,
+            chat_id,
+            "HH API сейчас вернул 403, вакансии не получены. Проверь лог GitHub Actions.",
+        )
+        hh_forbidden_notified = True
 
     print(f"Found {len(found_vacancies)} unique vacancies before filtering.")
 
@@ -403,6 +420,13 @@ def main() -> int:
             new_sent_count += 1
             print(f"Sent vacancy {vacancy_id}: {details.get('name', 'Без названия')} ({score}/10)")
             time.sleep(0.8)
+
+    if HH_FORBIDDEN_SEEN and not hh_forbidden_notified:
+        send_telegram_message(
+            token,
+            chat_id,
+            "HH API сейчас вернул 403, вакансии не получены. Проверь лог GitHub Actions.",
+        )
 
     if new_sent_count:
         save_sent_jobs(sent_jobs)
